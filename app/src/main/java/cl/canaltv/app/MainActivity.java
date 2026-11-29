@@ -35,12 +35,13 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
+import org.json.JSONObject;
 import java.io.InputStream;
 import java.util.ArrayList;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-public class MainActivity extends AppCompatActivity implements CastHelper.Listener {
+public class MainActivity extends AppCompatActivity implements CastHelper.Listener, UpdateHelper.Ui {
 
     public static final String EXTRA_SALIR = "salir";
 
@@ -83,17 +84,6 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         }
     }
 
-    /** En la ventana flotante: oculta controles del reproductor y deja solo el video. */
-    private static final String PIP_JS =
-        "(function(on){function ap(doc){try{var st=doc.getElementById('__pipcss');" +
-        " if(on&&!st){st=doc.createElement('style');st.id='__pipcss';" +
-        " st.textContent='.vjs-control-bar,.vjs-big-play-button,.vjs-loading-spinner,.jw-controls,.jw-display,.plyr__controls,.plyr__control--overlaid,.media-control,[class*=control-bar],[class*=controlbar]{display:none!important}" +
-        "video::-webkit-media-controls{display:none!important}video{object-fit:contain!important}';" +
-        " (doc.head||doc.documentElement).appendChild(st);}" +
-        " if(!on&&st)st.remove();" +
-        " [].forEach.call(doc.querySelectorAll('iframe'),function(f){try{if(f.contentDocument)ap(f.contentDocument);}catch(e){}});" +
-        "}catch(e){}} ap(document);})";
-
     /** Hace creer al reproductor que la página siempre está visible (no se pausa al minimizar). */
     private static final String VISIBLE_JS =
         "(function(){function kv(doc){try{var w=doc.defaultView;if(!w||w.__kv)return;w.__kv=true;" +
@@ -103,44 +93,22 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         "  w.addEventListener(n,function(e){if(e.target===w||e.target===doc){e.stopImmediatePropagation();}},true);});" +
         " }catch(e){}} window.__kvApply=kv; kv(document);})();";
 
-    /** Mantiene el video reproduciéndose y recarga si la señal se congela. */
-    private static final String WATCHDOG_JS =
-        "(function(){" +
-        " if(window.__wd) return; window.__wd=true; window.__userPaused=false;" +
-        " var last=-1, stuck=0, ticks=0;" +
-        // busca videos en la página y en todos los iframes accesibles (recursivo)
-        " function collect(doc,l,blocked){ try{ if(window.__kvApply) window.__kvApply(doc);" +
-        "   [].push.apply(l,[].slice.call(doc.querySelectorAll('video')));" +
-        "   [].forEach.call(doc.querySelectorAll('iframe'),function(f){" +
-        "     try{ if(f.contentDocument) collect(f.contentDocument,l,blocked); else blocked.push(f);}" +
-        "     catch(e){ blocked.push(f); } });" +
-        "  }catch(e){} }" +
-        " function vids(){var l=[],b=[];collect(document,l,b);return {v:l,b:b};}" +
-        // quita el silencio: atributo, propiedad, volumen y botones del reproductor
-        " function unmute(v){ try{" +
-        "   if(v.muted||v.volume<1){ v.muted=false; v.removeAttribute('muted'); v.defaultMuted=false; v.volume=1; }" +
-        "   var d=v.ownerDocument;" +
-        "   [].forEach.call(d.querySelectorAll('.vjs-mute-control.vjs-vol-0, .vjs-mute-control[title=Unmute], .jw-icon-volume.jw-off, [aria-label*=nmute], .unmute, .mute-button.muted, .plyr__control[data-plyr=mute][aria-pressed=true]')," +
-        "     function(b){ try{ b.click(); }catch(e){} });" +
-        "   if(window.jwplayer){ try{ jwplayer().setMute(false); jwplayer().setVolume(100);}catch(e){} }" +
-        "   if(window.videojs){ try{ for(var k in videojs.getPlayers()){var p=videojs.getPlayers()[k]; if(p){p.muted(false); p.volume(1);}} }catch(e){} }" +
-        "  }catch(e){} }" +
-        " window.__setPaused=function(p){ window.__userPaused=p; var v=vids().v[0]; if(!v) return;" +
-        "  if(p){ v.pause(); } else { var r=v.play(); if(r&&r.catch) r.catch(function(){}); unmute(v); } };" +
-        " window.__toggle=function(){var v=vids().v[0]; if(!v) return;" +
-        "  if(v.paused){window.__userPaused=false; v.play(); unmute(v);} else {window.__userPaused=true; v.pause();}};" +
-        " setInterval(function(){ ticks++; var r=vids(), v=r.v[0];" +
-        // si el reproductor está en un iframe de otro dominio, se abre directo para poder controlarlo
-        "  if(!v && r.b.length && document.getElementById('cargando') && ticks>=3){" +
-        "    var s=r.b[0].src; if(s && /^https?:/.test(s)){ location.href=s; return; } }" +
-        "  if(!v) return;" +
-        "  var c=document.getElementById('cargando'); if(c) c.style.display='none';" +
-        "  unmute(v);" +
-        "  if(window.__userPaused) {stuck=0; return;}" +
-        "  if(v.paused){ var p=v.play(); if(p&&p.catch) p.catch(function(){}); }" +
-        "  if(ticks%3===0){ if(v.currentTime===last){ stuck++; if(stuck>=8) location.reload(); } else { stuck=0; last=v.currentTime; } }" +
-        " },1000);" +
-        "})();";
+    /** true cuando la interfaz tiene controles o un aviso abiertos (Atrás los cierra). */
+    private boolean uiAbierta = false;
+    private long ultimoAtras = 0;
+    private boolean castDisponible = false;
+    private String castTv = null;
+    private int updVersion = -1;
+    private String updNotas = "";
+
+    /** Ejecuta JavaScript de la interfaz (player.html). */
+    private void js(String code) {
+        if (web != null) web.evaluateJavascript("window.RR&&(" + code + ")", null);
+    }
+
+    private static String q(String t) {
+        return JSONObject.quote(t == null ? "" : t);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -159,6 +127,7 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
 
+        actualizador = new UpdateHelper(this, this);
         configureWebView();
         if (!esTV) {
             cast = new CastHelper(this, root, this);
@@ -166,8 +135,7 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         }
         mostrarIntro();
         // Revisa actualizaciones cuando termina la intro
-        actualizador = new UpdateHelper(this);
-        handler.postDelayed(() -> { if (!enPip && !isFinishing()) actualizador.revisar(); }, 6000);
+        handler.postDelayed(() -> { if (!enPip && !isFinishing()) actualizador.revisar(false); }, 6000);
         hideSystemUi();
 
         if (!esTV) {
@@ -188,7 +156,7 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
 
     private void setPausado(boolean p) {
         pausado = p;
-        if (web != null) web.evaluateJavascript("window.__setPaused&&window.__setPaused(" + p + ")", null);
+        js("RR.setPaused(" + p + ")");
         actualizarServicio();
         actualizarPip();
     }
@@ -196,8 +164,16 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
     // ---------- Chromecast ----------
 
     @Override
-    public void onCastStart() {
+    public void onCastAvailable(boolean hay) {
+        castDisponible = hay;
+        js("RR.setCastAvailable(" + hay + ")");
+    }
+
+    @Override
+    public void onCastStart(String tv) {
         transmitiendo = true;
+        castTv = tv;
+        js("RR.setCasting(true," + q(tv) + ")");
         setPausado(true);          // el teléfono se silencia; suena el TV
         detenerServicio();         // la notificación la maneja Chromecast
         servicioIniciado = false;
@@ -207,6 +183,8 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
     @Override
     public void onCastEnd() {
         transmitiendo = false;
+        castTv = null;
+        js("RR.setCasting(false,'')");
         setPausado(false);         // vuelve a sonar en el teléfono
         actualizarPip();
     }
@@ -260,11 +238,10 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
     public void onPictureInPictureModeChanged(boolean isInPip, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPip, newConfig);
         enPip = isInPip;
-        if (cast != null) cast.setBotonPermitido(!isInPip);
         if (isInPip && intro != null) {
             WebView v = intro; intro = null; root.removeView(v); v.destroy();
         }
-        if (web != null) web.evaluateJavascript(PIP_JS + "(" + isInPip + ")", null);
+        js("RR.setPip(" + isInPip + ")");
         if (!isInPip) {
             // Si al salir de la ventana flotante la app quedó detenida, la cerraron con la X
             if (detenido && pantallaEncendida()) { finish(); return; }
@@ -343,14 +320,18 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
+        web.addJavascriptInterface(new AppBridge(this), "App");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (!esTV) view.evaluateJavascript(VISIBLE_JS, null);
-                view.evaluateJavascript(WATCHDOG_JS, null);
-                if (pausado) view.evaluateJavascript("window.__setPaused&&window.__setPaused(true)", null);
-                handler.postDelayed(() -> { if (web != null) web.evaluateJavascript(WATCHDOG_JS, null); }, 4000);
+                // Entrega a la interfaz el estado actual
+                js("RR.setCastAvailable(" + castDisponible + ")");
+                if (pausado) js("RR.setPaused(true)");
+                if (transmitiendo) js("RR.setCasting(true," + q(castTv) + ")");
+                if (updVersion > 0) js("RR.updateAvailable(" + q("1." + updVersion) + "," + q(updNotas) + ",false)");
+                if (enPip) js("RR.setPip(true)");
             }
 
             @Override
@@ -360,8 +341,14 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                // Archivos propios de la interfaz (fuentes, logo, reproductor) desde la app
+                android.net.Uri uri = req.getUrl();
+                String path = uri.getPath();
+                if (path != null && path.startsWith("/__app/") && "panel.tvstream.cl".equals(uri.getHost())) {
+                    return recursoLocal(path.substring("/__app/".length()));
+                }
                 // Solo observa: si el reproductor pide un .m3u8, ese es el enlace para Chromecast
-                final String u = req.getUrl().toString();
+                final String u = uri.toString();
                 if (cast != null && u.toLowerCase().contains(".m3u8")) {
                     handler.post(() -> { if (cast != null) cast.enlaceDetectado(u); });
                 }
@@ -423,10 +410,27 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        String dir = null;
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: dir = "up"; break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: dir = "down"; break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: dir = "left"; break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: dir = "right"; break;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: dir = "ok"; break;
+        }
+        if (dir != null) {
+            // Flechas y OK: las maneja la interfaz (foco visible propio)
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (intro != null) { ocultarIntro(); return true; }
+                js("RR.key('" + dir + "')");
+            }
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            switch (event.getKeyCode()) {
-                case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER:
+            switch (code) {
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                 case KeyEvent.KEYCODE_MEDIA_PLAY:
                 case KeyEvent.KEYCODE_MEDIA_PAUSE:
@@ -436,16 +440,95 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
                 case KeyEvent.KEYCODE_MENU:
                 case KeyEvent.KEYCODE_CHANNEL_UP:
                 case KeyEvent.KEYCODE_CHANNEL_DOWN:
-                    loadPlayer(); // recargar señal
+                    js("RR.reload()"); // recargar señal
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                     if (intro != null) { ocultarIntro(); return true; }
                     if (customView != null) { exitCustomView(); return true; }
-                    if (entrarPip()) return true; // celular: Atrás = ventana flotante
+                    if (uiAbierta) { js("RR.key('back')"); return true; }
+                    if (!esTV) {
+                        if (entrarPip()) return true; // celular: Atrás = ventana flotante
+                        break;
+                    }
+                    // TV: pide confirmación para salir
+                    long ahora = System.currentTimeMillis();
+                    if (ahora - ultimoAtras > 2500) {
+                        ultimoAtras = ahora;
+                        js("RR.toast('Presiona Atrás otra vez para salir')");
+                        return true;
+                    }
                     break;
             }
+        } else if (event.getAction() == KeyEvent.ACTION_UP && code == KeyEvent.KEYCODE_BACK
+                && (uiAbierta || intro != null)) {
+            return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    // ---------- Puente con la interfaz (player.html) ----------
+
+    /** Métodos que la interfaz puede llamar. Todo se ejecuta en el hilo principal. */
+    public static final class AppBridge {
+        private final MainActivity a;
+        AppBridge(MainActivity a) { this.a = a; }
+        private void run(Runnable r) { a.handler.post(() -> { if (!a.isFinishing()) r.run(); }); }
+
+        @JavascriptInterface public void togglePause() { run(() -> a.setPausado(!a.pausado)); }
+        @JavascriptInterface public void reload() { run(() -> a.js("RR.reload()")); }
+        @JavascriptInterface public void pip() { run(() -> { if (!a.entrarPip()) a.js("RR.toast('La ventana flotante no está disponible en este equipo')"); }); }
+        @JavascriptInterface public void cast() { run(() -> { if (a.cast != null) a.cast.abrirSelector(); }); }
+        @JavascriptInterface public void stopCast() { run(() -> { if (a.cast != null) a.cast.detener(); }); }
+        @JavascriptInterface public void checkUpdates() { run(() -> a.actualizador.revisar(true)); }
+        @JavascriptInterface public void startUpdate() { run(() -> a.actualizador.descargar()); }
+        @JavascriptInterface public void laterUpdate() { }
+        @JavascriptInterface public void cancelUpdate() { run(() -> a.actualizador.cancelar()); }
+        @JavascriptInterface public void openInstallSettings() { run(() -> a.actualizador.abrirPermiso()); }
+        @JavascriptInterface public void uiState(boolean abierta) { run(() -> a.uiAbierta = abierta); }
+        @JavascriptInterface public String info() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("tv", a.esTV);
+                o.put("pip", a.pipDisponible());
+                o.put("version", a.actualizador != null ? a.actualizador.versionInstalada() : "");
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+    }
+
+    // ---------- Actualizaciones: la interfaz muestra los avisos ----------
+
+    @Override public void hay(int version, String notas, boolean ofrecer) {
+        updVersion = version;
+        updNotas = notas;
+        js("RR.updateAvailable(" + q("1." + version) + "," + q(notas) + "," + ofrecer + ")");
+    }
+    @Override public void progreso(int pct) { js("RR.updateProgress(" + pct + ")"); }
+    @Override public void fallo() { js("RR.updateFailed()"); }
+    @Override public void permiso() { js("RR.updateNeedsPermission()"); }
+    @Override public void instalando() { js("RR.updateInstalling()"); }
+    @Override public void sinNovedad() { js("RR.noUpdate()"); }
+    @Override public void errorRevision() { js("RR.updateCheckFailed()"); }
+
+    /** Entrega un archivo de assets/ui/ a la interfaz. */
+    private WebResourceResponse recursoLocal(String nombre) {
+        if (nombre.contains("..")) return null;
+        String tipo = "application/octet-stream";
+        if (nombre.endsWith(".woff2")) tipo = "font/woff2";
+        else if (nombre.endsWith(".png")) tipo = "image/png";
+        else if (nombre.endsWith(".js")) tipo = "application/javascript";
+        try {
+            WebResourceResponse r = new WebResourceResponse(tipo, "UTF-8", getAssets().open("ui/" + nombre));
+            java.util.Map<String, String> h = new java.util.HashMap<>();
+            h.put("Access-Control-Allow-Origin", "*");
+            h.put("Cache-Control", "max-age=86400");
+            r.setResponseHeaders(h);
+            return r;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @Override

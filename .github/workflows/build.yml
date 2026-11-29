@@ -2,7 +2,7 @@ name: Compilar APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ '**' ]
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
-          name: Versión 1.${{ github.run_number }}
+          name: Versión 1.${{ github.run_number }}${{ github.ref != 'refs/heads/main' && ' (prueba)' || '' }}
           files: recuerdosretro.apk
-          make_latest: true
+          # Solo main llega a todos; otras ramas quedan como prueba (el actualizador no las ofrece)
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: ${{ github.ref == 'refs/heads/main' }}

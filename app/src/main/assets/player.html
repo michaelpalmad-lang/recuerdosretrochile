@@ -2,26 +2,484 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Recuerdos Retro Chile</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
-  /* Fuerza el reproductor a pantalla completa */
-  body > div, body > iframe, video, .video-js {
-    width: 100vw !important; height: 100vh !important;
-    max-width: none !important; max-height: none !important;
-    position: fixed !important; top: 0 !important; left: 0 !important;
-  }
-  video { object-fit: contain; background: #000; }
-  iframe { border: 0 !important; }
-  #cargando {
-    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-    color: #9aa4b2; font: 500 22px/1.2 sans-serif; z-index: -1;
-  }
+@font-face{font-family:BC;font-weight:700;font-style:italic;font-display:block;src:url(/__app/fonts/barlow-condensed-latin-700-italic.woff2) format("woff2")}
+@font-face{font-family:BC;font-weight:800;font-style:italic;font-display:block;src:url(/__app/fonts/barlow-condensed-latin-800-italic.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:500;font-display:block;src:url(/__app/fonts/barlow-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:block;src:url(/__app/fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:VFD;font-display:block;src:url(/__app/fonts/vt323-latin-400-normal.woff2) format("woff2")}
+
+/* ---------- Tubo y VHS: colores ---------- */
+:root{
+  --bg:#120c08; --panel:#1b120b; --panel-2:#24170f; --line:#3d2a1d;
+  --cream:#efe4cc; --cream-edge:#b9a582; --ink:#22170d;
+  --yellow:#f4d628; --yellow-edge:#b39a12; --yellow-glow:#fff8d6;
+  --fg:#f4ead6; --muted:#c9b99b; --osd:#7dff8a;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  /* escala: horizontal (auto, TV, celular acostado) según el lado corto */
+  --u:calc(min(100vw, 177.78vh) / 1280);
+  color-scheme:dark;
+}
+@media (orientation:portrait){ :root{ --u:calc(100vw / 393); } }
+
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;background:var(--bg);overflow:hidden;color:var(--fg);font-family:Barlow,sans-serif}
+::selection{background:var(--yellow);color:var(--ink)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;outline:none}
+svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- escenario (video) ---------- */
+#stage{position:fixed;inset:0;background:#000;overflow:hidden}
+#v{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(transparent 0 3px,rgba(0,0,0,.14) 3px 4px)}
+#fb{position:absolute;inset:0;display:none}
+.fb #fb{display:block}
+.fb #v{display:none}
+#fb > *, #fb iframe, #fb video, #fb .video-js{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important}
+#fb iframe{border:0}
+
+/* estado de la señal (sintonizando / sin señal) */
+#estado{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:calc(14*var(--u));
+  background:radial-gradient(ellipse at center,#2a1c12 0%,#0b0705 75%);text-align:center;padding:calc(24*var(--u))}
+.cargando #estado,.sinsenal #estado{display:flex}
+#estado img{width:min(calc(420*var(--u)),60%);opacity:.92}
+#estado .txt{font:max(calc(34*var(--u)),22px)/1 VFD;color:var(--osd);letter-spacing:.06em;
+  text-shadow:2px 0 rgba(255,0,60,.35),0 0 6px rgba(125,255,138,.5)}
+.cargando #estado .txt{animation:parpadeo 1.1s steps(2,end) infinite}
+#estado .det{font:500 max(calc(17*var(--u)),14px)/1.4 Barlow;color:var(--muted);max-width:32em}
+@keyframes parpadeo{50%{opacity:.25}}
+
+/* transmitiendo a un TV */
+#castcard{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:calc(16*var(--u));
+  background:radial-gradient(ellipse at center,#2a1c12 0%,#0b0705 75%);text-align:center;padding:calc(24*var(--u));z-index:3}
+.casting #castcard{display:flex}
+#castcard img{width:min(calc(360*var(--u)),55%)}
+#castcard .osd{font-size:max(calc(30*var(--u)),20px)}
+#castcard h2{font:800 italic max(calc(34*var(--u)),24px)/1.05 BC;color:var(--fg)}
+
+/* ---------- cabecera (OSD + hora) ---------- */
+#hdr{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:calc(14*var(--u));
+  padding:calc(26*var(--u)) calc(34*var(--u)) calc(44*var(--u));
+  background:linear-gradient(rgba(10,6,3,.7),transparent);pointer-events:none}
+#hdr .marca{display:none;height:calc(30*var(--u))}
+.osd{display:inline-flex;align-items:center;gap:.35em;font:max(calc(34*var(--u)),20px)/1 VFD;color:var(--osd);letter-spacing:.05em;
+  text-shadow:2px 0 rgba(255,0,60,.35),0 0 6px rgba(125,255,138,.5);white-space:nowrap}
+.osd svg{width:.62em;height:.62em;fill:currentColor;stroke:none}
+.sp{flex:1}
+#reloj{font:700 italic max(calc(26*var(--u)),17px)/1 BC;color:#fff;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+
+/* ---------- barra de controles (horizontal) ---------- */
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;align-items:center;gap:calc(16*var(--u));
+  padding:calc(60*var(--u)) calc(34*var(--u)) calc(30*var(--u));
+  background:linear-gradient(transparent,rgba(18,10,6,.88) 38%)}
+#bar .hint{margin-left:auto;font:600 max(calc(16*var(--u)),12px)/1.2 Barlow;color:var(--muted);text-align:right;white-space:nowrap}
+
+/* ocultar controles: entrada 220ms, salida más rápida (160ms) */
+#hdr,#bar{transition:opacity 160ms ease-out,transform 160ms ease-out}
+.oculto #hdr{opacity:0;transform:translateY(-12px)}
+.oculto #bar{opacity:0;transform:translateY(16px);pointer-events:none}
+.visible #hdr,.visible #bar{transition-duration:220ms;transition-timing-function:var(--ease-out)}
+
+/* ---------- teclas ---------- */
+.btn{position:relative;display:inline-flex;align-items:center;gap:calc(10*var(--u));white-space:nowrap;
+  height:max(calc(58*var(--u)),40px);padding:0 calc(22*var(--u));border-radius:calc(10*var(--u));
+  font:700 italic max(calc(23*var(--u)),15px)/1 BC;letter-spacing:.02em;
+  background:var(--cream);color:var(--ink);
+  box-shadow:0 calc(3*var(--u)) 0 var(--cream-edge),0 calc(5*var(--u)) calc(10*var(--u)) rgba(0,0,0,.5);
+  transition:transform 140ms var(--ease-out)}
+.btn:active{transform:scale(.97)}
+.btn.f{background:var(--yellow);transform:scale(1.05);
+  box-shadow:0 calc(3*var(--u)) 0 var(--yellow-edge),0 0 0 calc(4*var(--u)) var(--yellow-glow),0 calc(8*var(--u)) calc(16*var(--u)) rgba(0,0,0,.5)}
+.btn.f:active{transform:scale(1.02)}
+.btn .badge{position:absolute;top:calc(-9*var(--u));right:calc(-8*var(--u));font:800 italic max(calc(13*var(--u)),11px)/1 BC;letter-spacing:.04em;
+  padding:calc(4*var(--u)) calc(8*var(--u));border-radius:99px;background:var(--yellow);color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.btn.alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.btn.alt.f{background:var(--yellow);box-shadow:inset 0 0 0 2px var(--ink),0 0 0 calc(4*var(--u)) var(--ink)}
+@media (pointer:coarse){ .btn{min-height:44px} }
+@media (hover:hover) and (pointer:fine){ .btn:not(.f):hover{background:#f7efdd} }
+
+/* ---------- panel del celular en vertical ---------- */
+#panel{display:none}
+@media (orientation:portrait){
+  #app{display:flex;flex-direction:column;height:100%}
+  #hdr{position:relative;flex:none;background:#0b0705;padding:calc(10*var(--u)) calc(16*var(--u));height:calc(48*var(--u));pointer-events:auto}
+  #hdr .marca{display:block}
+  #hdr .osd{font-size:calc(24*var(--u))}
+  #reloj{display:none}
+  #stage{position:relative;inset:auto;flex:none;width:100%;aspect-ratio:16/9}
+  #bar{display:none}
+  .oculto #hdr{opacity:1;transform:none}
+  #panel{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:calc(20*var(--u)) calc(16*var(--u)) calc(16*var(--u));
+    background:linear-gradient(var(--panel-2),var(--panel))}
+  .pill{align-self:flex-start;display:inline-flex;align-items:center;gap:calc(8*var(--u));font:800 italic calc(16*var(--u))/1 BC;letter-spacing:.06em;
+    padding:calc(7*var(--u)) calc(11*var(--u));border-radius:calc(4*var(--u));background:var(--yellow);color:var(--ink)}
+  .pill i{width:calc(8*var(--u));height:calc(8*var(--u));border-radius:50%;background:currentColor}
+  .paused .pill{background:var(--cream)}
+  #panel h1{margin-top:calc(12*var(--u));font:800 italic calc(31*var(--u))/1.05 BC;color:var(--yellow);text-wrap:balance}
+  #panel .sub{margin-top:calc(6*var(--u));font:500 calc(15*var(--u))/1.4 Barlow;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:calc(10*var(--u));margin-top:calc(20*var(--u))}
+  .grid .btn{height:calc(64*var(--u));white-space:normal;text-align:left;line-height:1.05;font-size:calc(21*var(--u));padding:0 calc(14*var(--u))}
+  .grid .btn.f{transform:none}
+  .pie{display:flex;justify-content:space-between;align-items:center;gap:calc(12*var(--u));margin-top:auto;padding-top:calc(16*var(--u));
+    border-top:1px solid var(--line);font:500 calc(14*var(--u))/1.3 Barlow;color:var(--muted)}
+  .pie .lnk{font:600 calc(14*var(--u))/1.3 Barlow;color:var(--yellow);padding:calc(10*var(--u)) 0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+  .pie .lnk.f{outline:2px solid var(--yellow);outline-offset:4px;border-radius:4px}
+  #castcard{position:absolute;gap:calc(8*var(--u));padding:calc(12*var(--u))}
+  #castcard img{width:auto;height:42%}
+  #castcard h2{font-size:calc(24*var(--u))}
+  #castcard .osd{font-size:calc(20*var(--u))}
+  #estado{gap:calc(8*var(--u))}
+  #estado img{width:auto;height:48%}
+  #estado .det{display:none}
+  .tvbox{margin-top:calc(18*var(--u));padding:calc(14*var(--u)) calc(16*var(--u));border-radius:calc(10*var(--u));
+    border:1px dashed var(--line);font:500 calc(15*var(--u))/1.4 Barlow;color:var(--muted)}
+  .tvbox b{display:block;font:800 italic calc(20*var(--u))/1.1 BC;color:var(--fg);margin-bottom:calc(4*var(--u))}
+  .tvbox .cod{font:calc(26*var(--u))/1 VFD;color:var(--osd);letter-spacing:.08em}
+}
+.tvbox{display:none}
+@media (orientation:portrait){ .tvbox{display:block} .casting .tvbox{display:none} }
+
+/* ---------- ventana flotante: solo el video ---------- */
+.pip #hdr,.pip #bar,.pip #panel,.pip #toast{display:none!important}
+.pip #stage{position:fixed!important;inset:0!important;width:100%!important;aspect-ratio:auto!important}
+.pip #estado .det,.pip #estado img{display:none}
+
+/* ---------- diálogos ---------- */
+#dlg{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(6,3,1,.66);
+  opacity:0;pointer-events:none;transition:opacity 160ms ease-out}
+#dlg.abierto{opacity:1;pointer-events:auto;transition-duration:200ms}
+.card{width:min(calc(600*var(--u)),100%);max-height:100%;overflow:auto;padding:max(calc(30*var(--u)),20px);border-radius:max(calc(16*var(--u)),12px);
+  background:var(--cream);color:var(--ink);box-shadow:0 calc(18*var(--u)) calc(50*var(--u)) rgba(0,0,0,.55);
+  transform:scale(.96);transition:transform 200ms var(--ease-out)}
+#dlg.abierto .card{transform:scale(1)}
+@media (orientation:portrait){ .card{width:100%} }
+.card h2{font:800 italic max(calc(32*var(--u)),24px)/1.05 BC;color:var(--ink);text-wrap:balance}
+.card p{margin-top:calc(10*var(--u));font:500 max(calc(18*var(--u)),15px)/1.45 Barlow;color:#5d4a35}
+.card p b{color:var(--ink);font-weight:600}
+.card .notas{margin-top:calc(10*var(--u));font:500 max(calc(16*var(--u)),14px)/1.45 Barlow;color:#5d4a35;white-space:pre-line}
+.prog{margin-top:calc(22*var(--u));height:max(calc(12*var(--u)),8px);border-radius:99px;background:#d9c9a6;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--ink);border-radius:99px;transition:width 200ms linear}
+.pct{display:flex;justify-content:space-between;margin-top:calc(8*var(--u));font:600 max(calc(16*var(--u)),13px)/1 Barlow;color:#5d4a35;font-variant-numeric:tabular-nums}
+.card .acc{display:flex;flex-wrap:wrap;gap:calc(12*var(--u));margin-top:max(calc(24*var(--u)),18px)}
+.card .btn{box-shadow:0 calc(3*var(--u)) 0 var(--cream-edge),0 0 0 2px var(--ink)}
+.card .btn.f{box-shadow:0 calc(3*var(--u)) 0 var(--yellow-edge),0 0 0 2px var(--ink),0 0 0 calc(6*var(--u)) rgba(34,23,13,.25)}
+.card .btn.alt{box-shadow:inset 0 0 0 2px var(--ink)}
+
+/* ---------- aviso corto ---------- */
+#toast{position:fixed;left:50%;bottom:calc(140*var(--u));z-index:30;transform:translate(-50%,12px);opacity:0;pointer-events:none;
+  font:600 max(calc(19*var(--u)),15px)/1.3 Barlow;color:var(--ink);background:var(--cream);padding:calc(12*var(--u)) calc(20*var(--u));
+  border-radius:calc(10*var(--u));box-shadow:0 calc(8*var(--u)) calc(24*var(--u)) rgba(0,0,0,.5);max-width:90vw;text-align:center;
+  transition:opacity 160ms ease-out,transform 160ms ease-out}
+#toast.on{opacity:1;transform:translate(-50%,0);transition-duration:220ms;transition-timing-function:var(--ease-out)}
+@media (orientation:portrait){ #toast{bottom:calc(24*var(--u))} }
+
+@media (prefers-reduced-motion:reduce){
+  #hdr,#bar,#dlg,.card,#toast,.btn{transition:opacity 160ms ease-out!important;transform:none!important}
+  .cargando #estado .txt{animation:none}
+}
 </style>
 </head>
 <body>
-<p id="cargando">Cargando señal…</p>
-<!-- Reproductor oficial del canal (tvstream.cl) -->
-<script src="https://panel.tvstream.cl:2020/system/theme/Material/js/player.js?sid=21&id=8034&20261021"></script>
+<div id="app" class="cargando visible">
+  <header id="hdr">
+    <img class="marca" src="/__app/logo.png" alt="Recuerdos Retro">
+    <span class="osd" id="osd">CH 03</span>
+    <span class="sp"></span>
+    <span id="reloj"></span>
+  </header>
+
+  <div id="stage">
+    <video id="v" playsinline autoplay preload="auto"></video>
+    <div id="fb"></div>
+    <div id="estado"><img src="/__app/logo.png" alt=""><span class="txt" id="estadoTxt">SINTONIZANDO…</span><span class="det" id="estadoDet"></span></div>
+    <div id="castcard"><img src="/__app/logo.png" alt=""><span class="osd"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg>EN TU TV</span>
+      <h2 id="castTv">Transmitiendo</h2></div>
+  </div>
+
+  <nav id="bar" aria-label="Controles"></nav>
+
+  <section id="panel">
+    <span class="pill" id="pill"><i></i><span id="pillTxt">EN VIVO</span></span>
+    <h1>Recuerdos Retro Chile</h1>
+    <p class="sub">Videos de los 70, 80 y 90, en vivo las 24 horas.</p>
+    <div class="grid" id="grid"></div>
+    <div class="tvbox"><b>¿Lo quieres en tu Smart TV?</b>En un TV o TV Box Android, abre la app Downloader y escribe el código <span class="cod">1532599</span></div>
+    <div class="pie"><span id="ver">Versión</span><button class="lnk" data-act="checkupd" id="lnkUpd">Buscar actualizaciones</button></div>
+  </section>
+
+  <div id="dlg" aria-hidden="true"><div class="card" role="dialog" aria-modal="true" id="card"></div></div>
+  <div id="toast" role="status"></div>
+</div>
+
+<script src="/__app/hls.min.js"></script>
+<script>
+(function(){
+'use strict';
+var SRC='https://panel.tvstream.cl:1936/8034/8034/playlist.m3u8';
+var FALLBACK='https://panel.tvstream.cl:2020/system/theme/Material/js/player.js?sid=21&id=8034&20261021';
+
+/* Puente con la app Android (en el navegador de pruebas no existe) */
+var App=window.App||{togglePause:function(){RR.setPaused(!S.paused)},reload:function(){RR.reload()},pip:function(){},cast:function(){},
+  stopCast:function(){},checkUpdates:function(){},startUpdate:function(){},laterUpdate:function(){},cancelUpdate:function(){},
+  openInstallSettings:function(){},uiState:function(){},info:function(){return '{}'}};
+var info={};try{info=JSON.parse(App.info()||'{}')}catch(e){}
+var S={tv:!!info.tv,pip:!!info.pip,version:info.version||'',castOk:false,casting:false,paused:false,upd:null,
+       playing:false,fb:false,dialog:null,mode:'touch',enPip:false};
+
+var $=function(id){return document.getElementById(id)};
+var app=$('app'),v=$('v'),bar=$('bar'),grid=$('grid');
+var IC={
+ pause:'<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+ play:'<path d="M7 4.5v15l12-7.5z"/>',
+ reload:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+ pip:'<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
+ cast:'<path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/>',
+ dl:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+ info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'};
+function ico(n){return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+IC[n]+'</svg>'}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+
+/* ---------- teclas de control ---------- */
+function botones(compacto){
+  var L=[];
+  if(S.casting){ L.push(['stopcast','cast','Detener transmisión']); if(S.upd) L.push(['upd','dl','Actualizar','NUEVA']); if(S.tv) L.push(['info','info','Información']);
+    return L.map(function(b){return '<button class="btn" data-act="'+b[0]+'">'+ico(b[1])+'<span>'+b[2]+'</span>'+(b[3]?'<span class="badge">'+b[3]+'</span>':'')+'</button>'}).join(''); }
+  L.push(['toggle',S.paused?'play':'pause',S.paused?'Reanudar':'Pausar']);
+  L.push(['reload','reload',compacto||!S.tv?'Recargar':'Recargar señal']);
+  if(!S.tv&&S.pip) L.push(['pip','pip','Ventana flotante']);
+  if(!S.tv&&S.castOk) L.push(['cast','cast','Ver en TV']);
+  if(S.upd) L.push(['upd','dl','Actualizar','NUEVA']);
+  if(S.tv) L.push(['info','info','Información']);
+  return L.map(function(b){return '<button class="btn" data-act="'+b[0]+'">'+ico(b[1])+'<span>'+b[2]+'</span>'+
+    (b[3]?'<span class="badge">'+b[3]+'</span>':'')+'</button>'}).join('');
+}
+function pintar(){
+  var foco=document.querySelector('.f'), act=foco&&foco.getAttribute('data-act');
+  bar.innerHTML=botones(false)+(S.tv?'<span class="hint">OK para elegir · Atrás para ocultar</span>':'');
+  grid.innerHTML=botones(true);
+  $('ver').textContent=S.version?('Versión '+S.version):'';
+  $('lnkUpd').textContent=S.upd?('Actualizar a la versión '+S.upd.v):'Buscar actualizaciones';
+  $('lnkUpd').setAttribute('data-act',S.upd?'upd':'checkupd');
+  if(act&&S.mode==='key'&&!S.dialog){var n=zona().querySelector('[data-act="'+act+'"]');enfocar(n||primero())}
+}
+function osd(){
+  var t,ico2='<svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg>';
+  if(S.casting) t='CH 03 '+ico2+'EN TU TV';
+  else if(!S.playing) t='CH 03 · SINTONIZANDO';
+  else if(S.paused) t='CH 03 <svg viewBox="0 0 10 10"><rect x="1.5" y="1" width="2.6" height="8"/><rect x="5.9" y="1" width="2.6" height="8"/></svg>PAUSA';
+  else t='CH 03 '+ico2+'EN VIVO';
+  $('osd').innerHTML=t;
+  $('pillTxt').textContent=S.casting?'EN TU TV':(S.paused?'EN PAUSA':'EN VIVO');
+  app.classList.toggle('paused',S.paused);
+}
+function reloj(){var d=new Date();$('reloj').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}
+reloj();setInterval(reloj,15000);
+
+/* ---------- mostrar / ocultar controles ---------- */
+var tOcultar=null;
+function vertical(){return window.innerHeight>window.innerWidth}
+function mostrar(){
+  app.classList.remove('oculto');app.classList.add('visible');
+  clearTimeout(tOcultar);
+  if(!S.dialog&&!S.casting) tOcultar=setTimeout(ocultar,S.tv?6000:4500);
+  estadoUi();
+}
+function ocultar(){
+  if(S.dialog||S.casting||vertical()) return;
+  if(!S.playing&&!S.fb) return;
+  app.classList.add('oculto');app.classList.remove('visible');
+  var f=document.querySelector('.f'); if(f&&!f.closest('#panel')) f.classList.remove('f');
+  estadoUi();
+}
+function controlesVisibles(){return !app.classList.contains('oculto')&&!vertical()}
+function estadoUi(){try{App.uiState(!!S.dialog||controlesVisibles())}catch(e){}}
+
+/* ---------- foco con el control remoto ---------- */
+function zona(){return S.dialog?$('card'):(vertical()?$('panel'):bar)}
+function candidatos(){return [].slice.call(zona().querySelectorAll('button')).filter(function(b){return b.offsetParent!==null})}
+function primero(){var c=candidatos();return c[0]||null}
+function enfocar(el){
+  [].forEach.call(document.querySelectorAll('.f'),function(x){x.classList.remove('f')});
+  if(!el) return; el.classList.add('f'); try{el.focus({preventScroll:false})}catch(e){}
+  if(el.scrollIntoView&&vertical()) el.scrollIntoView({block:'nearest'});
+}
+function mover(dir){
+  var c=candidatos(), act=document.querySelector('.f');
+  if(!act||c.indexOf(act)<0){enfocar(c[0]);return}
+  var a=act.getBoundingClientRect(), ax=a.left+a.width/2, ay=a.top+a.height/2, mejor=null, md=1e9;
+  c.forEach(function(b){ if(b===act) return; var r=b.getBoundingClientRect(), bx=r.left+r.width/2, by=r.top+r.height/2,
+    dx=bx-ax, dy=by-ay, ok=(dir==='left'&&dx<-2)||(dir==='right'&&dx>2)||(dir==='up'&&dy<-2)||(dir==='down'&&dy>2);
+    if(!ok) return; var prim=(dir==='left'||dir==='right')?Math.abs(dx):Math.abs(dy), sec=(dir==='left'||dir==='right')?Math.abs(dy):Math.abs(dx);
+    var d=prim+sec*2.5; if(d<md){md=d;mejor=b} });
+  if(mejor) enfocar(mejor);
+}
+/* llamado desde la app con cada tecla del control */
+function tecla(k){
+  S.mode='key';
+  var visibles=!app.classList.contains('oculto')||vertical()||S.dialog||S.casting;
+  if(k==='back'){
+    if(S.dialog){cerrarDlg();return true}
+    if(controlesVisibles()){ocultar();return true}
+    return false;
+  }
+  if(!visibles){mostrar();enfocar(primero());return true}
+  mostrar();
+  if(k==='ok'){var f=document.querySelector('.f'); if(f&&zona().contains(f)) f.click(); else enfocar(primero()); return true}
+  if(!document.querySelector('.f')||!zona().contains(document.querySelector('.f'))){enfocar(primero());return true}
+  mover(k);return true;
+}
+
+/* ---------- acciones ---------- */
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-act]'); if(!b) return;
+  e.stopPropagation(); accion(b.getAttribute('data-act'));
+},true);
+function accion(a){
+  mostrar();
+  switch(a){
+    case 'toggle': App.togglePause(); break;
+    case 'reload': RR.reload(); toast('Recargando la señal…'); break;
+    case 'pip': App.pip(); break;
+    case 'cast': App.cast(); break;
+    case 'stopcast': App.stopCast(); break;
+    case 'upd': if(S.upd) dlgOferta(); break;
+    case 'checkupd': toast('Buscando actualizaciones…'); App.checkUpdates(); break;
+    case 'info': dlgInfo(); break;
+    case 'later': cerrarDlg(); App.laterUpdate(); break;
+    case 'install': App.startUpdate(); dlgProgreso(0); break;
+    case 'cancel': App.cancelUpdate(); cerrarDlg(); break;
+    case 'perm': App.openInstallSettings(); cerrarDlg(); break;
+    case 'close': cerrarDlg(); break;
+  }
+}
+/* toque en el video: muestra u oculta los controles */
+$('stage').addEventListener('click',function(e){
+  if(e.target.closest('[data-act]')) return; S.mode='touch';
+  if(vertical()) return;
+  if(app.classList.contains('oculto')) mostrar(); else ocultar();
+});
+document.addEventListener('touchstart',function(){S.mode='touch';[].forEach.call(document.querySelectorAll('.f'),function(x){if(!S.dialog)x.classList.remove('f')})},{passive:true});
+
+/* ---------- diálogos ---------- */
+var abridor=null;
+function dlg(html,foco){
+  abridor=document.querySelector('.f');
+  $('card').innerHTML=html; S.dialog=true;
+  $('dlg').classList.add('abierto'); $('dlg').setAttribute('aria-hidden','false');
+  clearTimeout(tOcultar); app.classList.remove('oculto');
+  var b=$('card').querySelector(foco||'button'); enfocar(b);
+  estadoUi();
+}
+function cerrarDlg(){
+  if(!S.dialog) return; S.dialog=null;
+  $('dlg').classList.remove('abierto'); $('dlg').setAttribute('aria-hidden','true');
+  if(S.mode==='key'){ var vuelve=abridor&&document.body.contains(abridor)?zona().querySelector('[data-act="'+abridor.getAttribute('data-act')+'"]'):null; enfocar(vuelve||primero()); }
+  else enfocar(null);
+  mostrar();
+}
+function dlgOferta(){
+  var u=S.upd||{v:'',n:''};
+  dlg('<h2>Hay una versión nueva</h2><p>La versión <b>'+esc(u.v)+'</b> está lista. Se descarga e instala aquí mismo, sin perder nada.</p>'+
+      (u.n?'<p class="notas">'+esc(u.n)+'</p>':'')+
+      '<div class="acc"><button class="btn" data-act="install">'+ico('dl')+'<span>Actualizar ahora</span></button><button class="btn alt" data-act="later">Más tarde</button></div>');
+}
+function dlgProgreso(p){
+  if(!S.dialog||!$('prog')){
+    dlg('<h2>Actualizando</h2><p>Descargando la versión nueva. Puedes seguir viendo el canal.</p>'+
+      '<div class="prog"><i id="prog"></i></div><div class="pct"><span id="pctTxt">Descargando…</span><span id="pctNum">0 %</span></div>'+
+      '<div class="acc"><button class="btn alt" data-act="cancel">Cancelar</button></div>');
+  }
+  $('prog').style.width=p+'%'; $('pctNum').textContent=p+' %';
+  if(p>=100) $('pctTxt').textContent='Abriendo el instalador…';
+}
+function dlgInfo(){
+  dlg('<h2>Recuerdos Retro Chile</h2><p>Videos de los 70, 80 y 90, en vivo las 24 horas.</p>'+
+      '<p>'+(S.version?'Versión instalada: <b>'+esc(S.version)+'</b><br>':'')+'Para instalarla en otro TV, usa Downloader con el código <b>1532599</b>.</p>'+
+      '<div class="acc"><button class="btn" data-act="checkupd">'+ico('dl')+'<span>Buscar actualizaciones</span></button><button class="btn alt" data-act="close">Cerrar</button></div>');
+}
+var tToast=null;
+function toast(t){var el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(tToast);tToast=setTimeout(function(){el.classList.remove('on')},2600)}
+
+/* ---------- reproductor ---------- */
+var hls=null, fallos=0, tArranque=null, ultimoT=-1, quieto=0;
+function setEstado(c,txt,det){
+  app.classList.toggle('cargando',c==='cargando'); app.classList.toggle('sinsenal',c==='sinsenal');
+  if(txt) $('estadoTxt').textContent=txt; $('estadoDet').textContent=det||'';
+}
+function sonido(){try{v.muted=false;v.defaultMuted=false;v.removeAttribute('muted');v.volume=1}catch(e){}}
+function reproducir(){ if(S.paused||S.casting) return; sonido(); var p=v.play(); if(p&&p.catch) p.catch(function(){ v.muted=true; v.play().catch(function(){}); }); }
+function iniciar(){
+  S.playing=false; osd(); setEstado('cargando','SINTONIZANDO…');
+  if(hls){try{hls.destroy()}catch(e){} hls=null}
+  clearTimeout(tArranque); tArranque=setTimeout(function(){ if(!S.playing) usarRespaldo(); },20000);
+  if(window.Hls&&Hls.isSupported()){
+    hls=new Hls({lowLatencyMode:false,liveSyncDurationCount:3,manifestLoadingMaxRetry:6,levelLoadingMaxRetry:6,fragLoadingMaxRetry:6});
+    hls.on(Hls.Events.MANIFEST_PARSED,reproducir);
+    hls.on(Hls.Events.ERROR,function(_,d){
+      if(!d.fatal) return; fallos++;
+      if(fallos>6){usarRespaldo();return}
+      if(d.type===Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+      else setTimeout(function(){ if(hls) hls.startLoad(); },2500);
+    });
+    hls.loadSource(SRC); hls.attachMedia(v);
+  } else if(v.canPlayType('application/vnd.apple.mpegurl')){ v.src=SRC; reproducir(); }
+  else usarRespaldo();
+}
+/* si nuestro reproductor no logra la señal, se usa el reproductor oficial de tvstream */
+function usarRespaldo(){
+  if(S.fb) return; S.fb=true; app.classList.add('fb');
+  if(hls){try{hls.destroy()}catch(e){} hls=null}
+  setEstado('cargando','SINTONIZANDO…','Probando otra forma de recibir la señal');
+  var s=document.createElement('script'); s.src=FALLBACK; $('fb').appendChild(s);
+}
+function videoActivo(){ if(!S.fb) return v; var x=$('fb').querySelector('video'); if(x) return x;
+  var f=$('fb').querySelector('iframe'); try{ return f&&f.contentDocument&&f.contentDocument.querySelector('video') }catch(e){ return null } }
+v.addEventListener('playing',function(){S.playing=true;fallos=0;clearTimeout(tArranque);setEstado('');osd();sonido();mostrar()});
+v.addEventListener('waiting',function(){ if(S.playing) osd() });
+
+/* vigilancia: mantiene el sonido, reanuda y reconecta si la imagen se congela */
+setInterval(function(){
+  var x=videoActivo(); if(!x) return;
+  if(S.fb&&!S.playing&&x.readyState>2&&!x.paused){S.playing=true;setEstado('');osd()}
+  if(S.paused||S.casting){quieto=0;return}
+  try{ if(x.muted||x.volume<1){x.muted=false;x.volume=1} }catch(e){}
+  if(x.paused&&S.playing){var p=x.play(); if(p&&p.catch)p.catch(function(){})}
+  if(x.currentTime===ultimoT){ quieto++; if(quieto===8&&S.playing){ setEstado('cargando','RECONECTANDO…'); } if(quieto>=10){quieto=0; RR.reload();} }
+  else { quieto=0; ultimoT=x.currentTime; if(app.classList.contains('cargando')&&S.playing) setEstado(''); }
+},3000);
+
+/* ---------- interfaz pública para la app ---------- */
+var RR=window.RR={
+  key:function(k){return tecla(k)},
+  setPaused:function(p){ S.paused=!!p; var x=videoActivo();
+    if(x){ if(p) x.pause(); else { sonido(); var r=x.play(); if(r&&r.catch) r.catch(function(){}); } }
+    osd(); pintar(); mostrar(); },
+  reload:function(){ quieto=0; if(S.fb){ location.reload(); return } fallos=0; iniciar(); },
+  setCastAvailable:function(ok){ S.castOk=!!ok; pintar(); },
+  setCasting:function(on,tv){ S.casting=!!on; app.classList.toggle('casting',S.casting);
+    $('castTv').textContent=on?('Transmitiendo en '+(tv||'tu TV')):''; osd(); pintar();
+    if(on){ clearTimeout(tOcultar); app.classList.remove('oculto'); if(S.mode==='key') enfocar(primero()); }
+    else { if(S.mode==='key') enfocar(primero()); mostrar(); } estadoUi(); },
+  setPip:function(on){ S.enPip=!!on; app.classList.toggle('pip',S.enPip); if(on){ cerrarDlg(); } else mostrar(); },
+  updateAvailable:function(ver,notas,ofrecer){ S.upd={v:ver,n:notas||''}; pintar(); if(ofrecer&&!S.enPip) dlgOferta(); },
+  updateProgress:function(p){ dlgProgreso(Math.max(0,Math.min(100,p|0))); },
+  updateFailed:function(){ dlg('<h2>No se pudo descargar</h2><p>Revisa tu conexión a internet e inténtalo de nuevo.</p>'+
+      '<div class="acc"><button class="btn" data-act="install">Reintentar</button><button class="btn alt" data-act="close">Cerrar</button></div>'); },
+  updateNeedsPermission:function(){ dlg('<h2>Un último paso</h2><p>Para instalar la actualización, activa <b>“Permitir de esta fuente”</b> para Recuerdos Retro Chile y vuelve con el botón Atrás. La instalación sigue sola.</p>'+
+      '<div class="acc"><button class="btn" data-act="perm">Ir a activar</button><button class="btn alt" data-act="close">Cancelar</button></div>'); },
+  updateInstalling:function(){ cerrarDlg(); },
+  noUpdate:function(){ toast(S.version?('Ya tienes la última versión ('+S.version+')'):'Ya tienes la última versión'); },
+  updateCheckFailed:function(){ toast('No se pudo revisar. Comprueba tu conexión.'); },
+  toast:toast
+};
+
+/* ---------- arranque ---------- */
+window.addEventListener('resize',function(){ pintar(); estadoUi(); });
+pintar(); osd(); iniciar(); mostrar();
+})();
+</script>
 </body>
 </html>

@@ -8,12 +8,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.view.Gravity;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
@@ -28,10 +23,21 @@ import java.net.URL;
 
 /**
  * Actualizaciones dentro de la app: revisa si hay una versión nueva en GitHub,
- * pregunta con un mensaje, descarga el APK con barra de progreso y abre el
- * instalador de Android directamente (sin pasar por el navegador).
+ * avisa a la interfaz, descarga el APK con progreso y abre el instalador de
+ * Android directamente (sin pasar por el navegador).
  */
 final class UpdateHelper {
+
+    /** Avisos que muestra la interfaz (player.html). */
+    interface Ui {
+        void hay(int version, String notas, boolean ofrecer);
+        void progreso(int pct);
+        void fallo();
+        void permiso();
+        void instalando();
+        void sinNovedad();
+        void errorRevision();
+    }
 
     private static final String API =
             "https://api.github.com/repos/michaelpalmad-lang/recuerdosretrochile/releases/latest";
@@ -41,30 +47,50 @@ final class UpdateHelper {
     static final int BASE = 100;
 
     private final Activity act;
-    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Ui ui;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private File apkDescargado;
     private boolean esperandoPermiso = false;
-    private boolean revisado = false;
+    private boolean ofrecidoAlAbrir = false;
+    private volatile boolean descargando = false;
+    private volatile boolean cancelado = false;
 
-    UpdateHelper(Activity act) {
+    UpdateHelper(Activity act, Ui ui) {
         this.act = act;
+        this.ui = ui;
     }
 
-    /** Revisa en segundo plano (una vez por apertura de la app). */
-    void revisar() {
-        if (revisado) return;
-        revisado = true;
+    /** "1.12" según la versión instalada. */
+    String versionInstalada() {
+        int n = numeroInstalado();
+        return n > 0 ? "1." + n : "";
+    }
+
+    /**
+     * Revisa en segundo plano. Automático (manual=false): ofrece una vez por apertura.
+     * Manual: siempre responde (hay versión nueva, ya está al día o no se pudo revisar).
+     */
+    void revisar(boolean manual) {
+        if (!manual && ofrecidoAlAbrir) return;
         new Thread(() -> {
             try {
                 int instalada = numeroInstalado();
                 JSONObject rel = new JSONObject(leer(API));
                 int nueva = numeroDeTag(rel.optString("tag_name", ""));
-                if (nueva > instalada && instalada > 0) {
-                    String notas = rel.optString("body", "").trim();
-                    ui.post(() -> ofrecer(nueva, notas));
-                }
-            } catch (Exception ignored) {
-                // sin internet o GitHub no responde: se intenta en la próxima apertura
+                String notas = rel.optString("body", "").trim();
+                if (notas.length() > 400) notas = "";
+                final String n = notas;
+                main.post(() -> {
+                    if (act.isFinishing()) return;
+                    if (nueva > instalada && instalada > 0) {
+                        ofrecidoAlAbrir = true;
+                        ui.hay(nueva, n, true);
+                    } else if (manual) {
+                        ui.sinNovedad();
+                    }
+                });
+            } catch (Exception e) {
+                if (manual) main.post(ui::errorRevision);
             }
         }).start();
     }
@@ -76,41 +102,25 @@ final class UpdateHelper {
         instalar(apkDescargado);
     }
 
-    // ------------------------------------------------------------------
-
-    private void ofrecer(int nueva, String notas) {
-        if (act.isFinishing()) return;
-        String msg = "Hay una nueva versión de " + act.getString(R.string.app_name)
-                + " (versión 1." + nueva + ").\n\n¿Quieres actualizar ahora? Se descarga e instala aquí mismo, "
-                + "sin perder nada.";
-        if (!notas.isEmpty() && notas.length() < 400) msg += "\n\nNovedades:\n" + notas;
-        new AlertDialog.Builder(act)
-                .setTitle("📺 Actualización disponible")
-                .setMessage(msg)
-                .setPositiveButton("Actualizar", (d, w) -> descargar())
-                .setNegativeButton("Más tarde", null)
-                .show();
+    void cancelar() {
+        cancelado = true;
     }
 
-    private void descargar() {
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int p = Math.round(24 * act.getResources().getDisplayMetrics().density);
-        box.setPadding(p, p / 2, p, 0);
-        TextView txt = new TextView(act);
-        txt.setText("Descargando… 0%");
-        txt.setGravity(Gravity.CENTER_HORIZONTAL);
-        ProgressBar barra = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
-        barra.setMax(100);
-        box.addView(txt);
-        box.addView(barra);
+    void abrirPermiso() {
+        esperandoPermiso = true;
+        try {
+            act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + act.getPackageName())));
+        } catch (Exception e) {
+            esperandoPermiso = false;
+        }
+    }
 
-        AlertDialog dlg = new AlertDialog.Builder(act)
-                .setTitle("Actualizando")
-                .setView(box)
-                .setCancelable(false)
-                .show();
-
+    void descargar() {
+        if (descargando) return;
+        descargando = true;
+        cancelado = false;
+        ui.progreso(0);
         new Thread(() -> {
             File destino = new File(act.getCacheDir(), "actualizacion/recuerdosretro.apk");
             try {
@@ -122,32 +132,29 @@ final class UpdateHelper {
                     long leido = 0;
                     int n, ultimo = -1;
                     while ((n = in.read(buf)) > 0) {
+                        if (cancelado) throw new InterruptedException("cancelado");
                         out.write(buf, 0, n);
                         leido += n;
                         if (total > 0) {
                             int pct = (int) (leido * 100 / total);
                             if (pct != ultimo) {
                                 ultimo = pct;
-                                ui.post(() -> { barra.setProgress(pct); txt.setText("Descargando… " + pct + "%"); });
+                                main.post(() -> ui.progreso(pct));
                             }
                         }
                     }
                 }
-                ui.post(() -> {
-                    dlg.dismiss();
+                descargando = false;
+                main.post(() -> {
                     apkDescargado = destino;
+                    ui.progreso(100);
                     instalar(destino);
                 });
+            } catch (InterruptedException e) {
+                descargando = false;
             } catch (Exception e) {
-                ui.post(() -> {
-                    dlg.dismiss();
-                    new AlertDialog.Builder(act)
-                            .setTitle("No se pudo descargar")
-                            .setMessage("Revisa tu conexión a internet e inténtalo de nuevo.")
-                            .setPositiveButton("Reintentar", (d, w) -> descargar())
-                            .setNegativeButton("Cerrar", null)
-                            .show();
-                });
+                descargando = false;
+                if (!cancelado) main.post(ui::fallo);
             }
         }).start();
     }
@@ -155,21 +162,7 @@ final class UpdateHelper {
     private void instalar(File apk) {
         // Android 8+: la app necesita permiso para instalar actualizaciones
         if (Build.VERSION.SDK_INT >= 26 && !act.getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(act)
-                    .setTitle("Un último paso")
-                    .setMessage("Para instalar la actualización, activa \"Permitir de esta fuente\" para "
-                            + act.getString(R.string.app_name) + " y luego vuelve con el botón Atrás.")
-                    .setPositiveButton("Ir a activar", (d, w) -> {
-                        esperandoPermiso = true;
-                        try {
-                            act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:" + act.getPackageName())));
-                        } catch (Exception e) {
-                            esperandoPermiso = false;
-                        }
-                    })
-                    .setNegativeButton("Cancelar", null)
-                    .show();
+            ui.permiso();
             return;
         }
         try {
@@ -178,7 +171,10 @@ final class UpdateHelper {
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
-        } catch (Exception ignored) { }
+            ui.instalando();
+        } catch (Exception e) {
+            ui.fallo();
+        }
     }
 
     // ------------------------------------------------------------------
