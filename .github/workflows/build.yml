@@ -60,7 +60,10 @@ jobs:
 
           # 2) Llave de la versión GitHub: misma llave de siempre, ahora protegida con UPLOAD_PASS
           if [ ! -f app/firma-web.p12 ] && [ -f app/firma.jks ]; then
-            ANTIGUA=$(git log --all -p -- app/build.gradle | grep -m1 -o "storePassword '[^']*'" | cut -d"'" -f2)
+            git log --all -p -- app/build.gradle > /tmp/historial.txt
+            ANTIGUA=$(grep -o "storePassword '[^']*'" /tmp/historial.txt | sed -n 1p | cut -d"'" -f2)
+            rm -f /tmp/historial.txt
+            if [ -z "${ANTIGUA}" ]; then echo "::error::No se encontró la llave antigua en el historial."; exit 1; fi
             echo "::add-mask::${ANTIGUA}"
             export ANTIGUA
             keytool -importkeystore -noprompt \
