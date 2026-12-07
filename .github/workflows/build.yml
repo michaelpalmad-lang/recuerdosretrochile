@@ -87,7 +87,7 @@ jobs:
           fi
 
       - name: Compilar versión GitHub (APK) y versión Google Play (AAB)
-        run: gradle assembleWebRelease bundlePlayRelease --no-daemon
+        run: gradle assembleWebRelease bundlePlayRelease assemblePlayRelease --no-daemon
 
       - name: Ordenar archivos
         run: |
@@ -95,6 +95,7 @@ jobs:
           mkdir -p salida
           cp app/build/outputs/apk/web/release/*.apk salida/recuerdosretro.apk
           cp app/build/outputs/bundle/playRelease/*.aab salida/recuerdosretro-play.aab
+          cp app/build/outputs/apk/play/release/*.apk salida/recuerdosretro-play-prueba.apk
           [ -f app/certificado-subida-play.pem ] && cp app/certificado-subida-play.pem salida/ || true
           # Archivo para que Play muestre los errores con nombres legibles (desofuscación)
           [ -f app/build/outputs/mapping/playRelease/mapping.txt ] && cp app/build/outputs/mapping/playRelease/mapping.txt salida/mapping-play.txt || true
@@ -124,6 +125,7 @@ jobs:
             salida/recuerdosretro.apk
             salida/recuerdosretro-play.aab
             salida/mapping-play.txt
+            salida/recuerdosretro-play-prueba.apk
           prerelease: true
           make_latest: false
 
