@@ -110,6 +110,20 @@ jobs:
           name: app-prueba-1.${{ github.run_number }}
           path: salida/
 
+      # Prueba con enlace directo: versión "prueba" que NO llega a los usuarios
+      # (el actualizador y Downloader usan solo la última versión oficial)
+      - name: Publicar versión de prueba (ramas)
+        if: github.ref != 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}-prueba
+          name: Versión 1.${{ github.run_number }} (prueba)
+          files: |
+            salida/recuerdosretro.apk
+            salida/recuerdosretro-play.aab
+          prerelease: true
+          make_latest: false
+
       - name: Publicar en Releases (solo main)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
