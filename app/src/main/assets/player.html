@@ -23,6 +23,8 @@
   color-scheme:dark;
 }
 @media (orientation:portrait){ :root{ --u:calc(100vw / 393); } }
+/* márgenes de barras del sistema / muesca (los entrega la app) */
+:root{--it:0px;--ir:0px;--ib:0px;--il:0px}
 
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;background:var(--bg);overflow:hidden;color:var(--fg);font-family:Barlow,sans-serif}
@@ -62,7 +64,7 @@ svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-
 
 /* ---------- cabecera (OSD + hora) ---------- */
 #hdr{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:calc(14*var(--u));
-  padding:calc(26*var(--u)) calc(34*var(--u)) calc(44*var(--u));
+  padding:calc(26*var(--u) + var(--it)) calc(34*var(--u) + var(--ir)) calc(44*var(--u)) calc(34*var(--u) + var(--il));
   background:linear-gradient(rgba(10,6,3,.7),transparent);pointer-events:none}
 #hdr .marca{display:none;height:calc(30*var(--u))}
 .osd{display:inline-flex;align-items:center;gap:.35em;font:max(calc(34*var(--u)),20px)/1 VFD;color:var(--osd);letter-spacing:.05em;
@@ -73,7 +75,7 @@ svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-
 
 /* ---------- barra de controles (horizontal) ---------- */
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;align-items:center;gap:calc(16*var(--u));
-  padding:calc(60*var(--u)) calc(34*var(--u)) calc(30*var(--u));
+  padding:calc(60*var(--u)) calc(34*var(--u) + var(--ir)) calc(30*var(--u) + var(--ib)) calc(34*var(--u) + var(--il));
   background:linear-gradient(transparent,rgba(18,10,6,.88) 38%)}
 #bar .hint{margin-left:auto;font:600 max(calc(16*var(--u)),12px)/1.2 Barlow;color:var(--muted);text-align:right;white-space:nowrap}
 
@@ -105,14 +107,14 @@ svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-
 #panel{display:none}
 @media (orientation:portrait){
   #app{display:flex;flex-direction:column;height:100%}
-  #hdr{position:relative;flex:none;background:#0b0705;padding:calc(10*var(--u)) calc(16*var(--u));height:calc(48*var(--u));pointer-events:auto}
+  #hdr{position:relative;flex:none;background:#0b0705;padding:calc(10*var(--u) + var(--it)) calc(16*var(--u) + var(--ir)) calc(10*var(--u)) calc(16*var(--u) + var(--il));height:calc(48*var(--u) + var(--it));pointer-events:auto}
   #hdr .marca{display:block}
   #hdr .osd{font-size:calc(24*var(--u))}
   #reloj{display:none}
   #stage{position:relative;inset:auto;flex:none;width:100%;aspect-ratio:16/9}
   #bar{display:none}
   .oculto #hdr{opacity:1;transform:none}
-  #panel{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:calc(20*var(--u)) calc(16*var(--u)) calc(16*var(--u));
+  #panel{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:calc(20*var(--u)) calc(16*var(--u) + var(--ir)) calc(16*var(--u) + var(--ib)) calc(16*var(--u) + var(--il));
     background:linear-gradient(var(--panel-2),var(--panel))}
   .pill{align-self:flex-start;display:inline-flex;align-items:center;gap:calc(8*var(--u));font:800 italic calc(16*var(--u))/1 BC;letter-spacing:.06em;
     padding:calc(7*var(--u)) calc(11*var(--u));border-radius:calc(4*var(--u));background:var(--yellow);color:var(--ink)}
@@ -127,6 +129,9 @@ svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-
     border-top:1px solid var(--line);font:500 calc(14*var(--u))/1.3 Barlow;color:var(--muted)}
   .pie .lnk{font:600 calc(14*var(--u))/1.3 Barlow;color:var(--yellow);padding:calc(10*var(--u)) 0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
   .pie .lnk.f{outline:2px solid var(--yellow);outline-offset:4px;border-radius:4px}
+  .pie .izq{display:flex;flex-direction:column;align-items:flex-start;gap:calc(2*var(--u))}
+  .pie .izq .lnk{color:var(--muted);text-decoration-color:var(--line);padding:calc(4*var(--u)) 0;min-height:0}
+  .pie .izq .lnk.f{color:var(--yellow)}
   #castcard{position:absolute;gap:calc(8*var(--u));padding:calc(12*var(--u))}
   #castcard img{width:auto;height:42%}
   #castcard h2{font-size:calc(24*var(--u))}
@@ -141,6 +146,9 @@ svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-
 }
 .tvbox{display:none}
 @media (orientation:portrait){ .tvbox{display:block} .casting .tvbox{display:none} }
+@media (orientation:portrait) and (min-aspect-ratio:1/2){ .tvbox{display:none} }
+/* versión Google Play: nada de GitHub, APK ni Downloader */
+.play .tvbox,.play #lnkUpd{display:none!important}
 
 /* ---------- ventana flotante: solo el video ---------- */
 .pip #hdr,.pip #bar,.pip #panel,.pip #toast{display:none!important}
@@ -207,7 +215,7 @@ svg.i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-
     <p class="sub">Videos de los 70, 80 y 90, en vivo las 24 horas.</p>
     <div class="grid" id="grid"></div>
     <div class="tvbox"><b>¿Lo quieres en tu Smart TV?</b>En un TV o TV Box Android, abre la app Downloader y escribe el código <span class="cod">1532599</span></div>
-    <div class="pie"><span id="ver">Versión</span><button class="lnk" data-act="checkupd" id="lnkUpd">Buscar actualizaciones</button></div>
+    <div class="pie"><div class="izq"><span id="ver">Versión</span><button class="lnk" data-act="privacy">Política de privacidad</button></div><button class="lnk" data-act="checkupd" id="lnkUpd">Buscar actualizaciones</button></div>
   </section>
 
   <div id="dlg" aria-hidden="true"><div class="card" role="dialog" aria-modal="true" id="card"></div></div>
@@ -226,7 +234,7 @@ var App=window.App||{togglePause:function(){RR.setPaused(!S.paused)},reload:func
   stopCast:function(){},checkUpdates:function(){},startUpdate:function(){},laterUpdate:function(){},cancelUpdate:function(){},
   openInstallSettings:function(){},uiState:function(){},info:function(){return '{}'}};
 var info={};try{info=JSON.parse(App.info()||'{}')}catch(e){}
-var S={tv:!!info.tv,pip:!!info.pip,version:info.version||'',castOk:false,casting:false,paused:false,upd:null,
+var S={tv:!!info.tv,pip:!!info.pip,version:info.version||'',play:info.store==='play',castOk:false,casting:false,paused:false,upd:null,
        playing:false,fb:false,dialog:null,mode:'touch',enPip:false};
 
 var $=function(id){return document.getElementById(id)};
@@ -251,7 +259,7 @@ function botones(compacto){
   L.push(['reload','reload',compacto||!S.tv?'Recargar':'Recargar señal']);
   if(!S.tv&&S.pip) L.push(['pip','pip','Ventana flotante']);
   if(!S.tv&&S.castOk) L.push(['cast','cast','Ver en TV']);
-  if(S.upd) L.push(['upd','dl','Actualizar','NUEVA']);
+  if(S.upd&&!S.play) L.push(['upd','dl','Actualizar','NUEVA']);
   if(S.tv) L.push(['info','info','Información']);
   return L.map(function(b){return '<button class="btn" data-act="'+b[0]+'">'+ico(b[1])+'<span>'+b[2]+'</span>'+
     (b[3]?'<span class="badge">'+b[3]+'</span>':'')+'</button>'}).join('');
@@ -353,6 +361,9 @@ function accion(a){
     case 'cancel': App.cancelUpdate(); cerrarDlg(); break;
     case 'perm': App.openInstallSettings(); cerrarDlg(); break;
     case 'close': cerrarDlg(); break;
+    case 'privacy': cerrarDlg(); App.privacy(); break;
+    case 'store': cerrarDlg(); App.openStore(); break;
+    case 'storeno': cerrarDlg(); App.dismissStoreNotice(); break;
   }
 }
 /* toque en el video: muestra u oculta los controles */
@@ -396,9 +407,11 @@ function dlgProgreso(p){
   if(p>=100) $('pctTxt').textContent='Abriendo el instalador…';
 }
 function dlgInfo(){
+  var extra=S.play?'':'<br>Para instalarla en otro TV, usa Downloader con el código <b>1532599</b>.';
   dlg('<h2>Recuerdos Retro Chile</h2><p>Videos de los 70, 80 y 90, en vivo las 24 horas.</p>'+
-      '<p>'+(S.version?'Versión instalada: <b>'+esc(S.version)+'</b><br>':'')+'Para instalarla en otro TV, usa Downloader con el código <b>1532599</b>.</p>'+
-      '<div class="acc"><button class="btn" data-act="checkupd">'+ico('dl')+'<span>Buscar actualizaciones</span></button><button class="btn alt" data-act="close">Cerrar</button></div>');
+      '<p>'+(S.version?'Versión instalada: <b>'+esc(S.version)+'</b>':'')+extra+'</p>'+
+      '<div class="acc">'+(S.play?'':'<button class="btn" data-act="checkupd">'+ico('dl')+'<span>Buscar actualizaciones</span></button>')+
+      '<button class="btn alt" data-act="privacy">Política de privacidad</button><button class="btn alt" data-act="close">Cerrar</button></div>');
 }
 var tToast=null;
 function toast(t){var el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(tToast);tToast=setTimeout(function(){el.classList.remove('on')},2600)}
@@ -473,11 +486,18 @@ var RR=window.RR={
   updateInstalling:function(){ cerrarDlg(); },
   noUpdate:function(){ toast(S.version?('Ya tienes la última versión ('+S.version+')'):'Ya tienes la última versión'); },
   updateCheckFailed:function(){ toast('No se pudo revisar. Comprueba tu conexión.'); },
-  toast:toast
+  toast:toast,
+  setInsets:function(t,r,b,l){ var st=document.documentElement.style;
+    st.setProperty('--it',(t|0)+'px'); st.setProperty('--ir',(r|0)+'px'); st.setProperty('--ib',(b|0)+'px'); st.setProperty('--il',(l|0)+'px'); },
+  /* solo versión GitHub: aviso "Ya estamos en Google Play" (lo activa un archivo en GitHub) */
+  storeNotice:function(titulo,texto){ if(S.enPip||S.play) return;
+    dlg('<h2>'+esc(titulo)+'</h2><p>'+esc(texto)+'</p><div class="acc"><button class="btn" data-act="store">Ir a Google Play</button>'+
+        '<button class="btn alt" data-act="close">Ahora no</button><button class="btn alt" data-act="storeno">No volver a mostrar</button></div>'); }
 };
 
 /* ---------- arranque ---------- */
 window.addEventListener('resize',function(){ pintar(); estadoUi(); });
+if(S.play) app.classList.add('play');
 pintar(); osd(); iniciar(); mostrar();
 })();
 </script>

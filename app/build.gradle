@@ -2,36 +2,66 @@ plugins {
     id 'com.android.application'
 }
 
-// Número de compilación que entrega GitHub Actions (1, 2, 3…)
+// Número de compilación que entrega GitHub Actions (1, 2, 3…): el mismo para web y play
 def compilacion = (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
 
 android {
     namespace 'cl.canaltv.app'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
-        applicationId 'cl.canaltv.app'
         minSdk 21
-        targetSdk 34
-        // Número automático: cada compilación de GitHub sube la versión sola
+        targetSdk 36
         versionCode 100 + compilacion
         versionName '1.' + compilacion
     }
 
+    buildFeatures {
+        buildConfig true
+    }
+
+    // Firmas: los archivos están protegidos con el secreto UPLOAD_PASS (lo crea el
+    // proceso de GitHub la primera vez). Sin el secreto, se compila sin firmar.
+    def pass = System.getenv('UPLOAD_PASS') ?: ''
+    def llaveWeb = file('firma-web.p12')
+    def llavePlay = file('clave-subida-play.p12')
+
     signingConfigs {
-        firma {
-            storeFile file('firma.jks')
-            storePassword 'recuerdos2026'
+        // Versión GitHub/Downloader: la misma llave de siempre (se actualiza sin desinstalar)
+        web {
+            storeFile llaveWeb
+            storePassword pass
             keyAlias 'recuerdos'
-            keyPassword 'recuerdos2026'
+            keyPassword pass
+            storeType 'PKCS12'
+        }
+        // Versión Google Play: clave de SUBIDA nueva (Google guarda la clave de firma final)
+        play {
+            storeFile llavePlay
+            storePassword pass
+            keyAlias 'subida'
+            keyPassword pass
+            storeType 'PKCS12'
+        }
+    }
+
+    flavorDimensions 'tienda'
+    productFlavors {
+        web {
+            dimension 'tienda'
+            applicationId 'cl.canaltv.app'
+            if (pass && llaveWeb.exists()) signingConfig signingConfigs.web
+        }
+        play {
+            dimension 'tienda'
+            applicationId 'cl.recuerdosretro.tv'
+            if (pass && llavePlay.exists()) signingConfig signingConfigs.play
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Firma fija: permite actualizar la app sin desinstalar
-            signingConfig signingConfigs.firma
         }
     }
 
@@ -48,9 +78,11 @@ android {
 
 dependencies {
     // Evita choques de versiones de Kotlin entre bibliotecas
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
-    implementation 'androidx.appcompat:appcompat:1.6.1'
-    implementation 'androidx.mediarouter:mediarouter:1.6.0'
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:2.1.21')
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.core:core:1.16.0'
+    implementation 'androidx.mediarouter:mediarouter:1.7.0'
     // Chromecast
-    implementation 'com.google.android.gms:play-services-cast-framework:21.4.0'
+    implementation 'com.google.android.gms:play-services-cast-framework:21.5.0'
 }

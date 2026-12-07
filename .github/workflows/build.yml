@@ -1,5 +1,7 @@
-name: Compilar APK
+name: Compilar app
 
+# main: publica la versión para todos (APK web + AAB de Google Play en Releases).
+# Otras ramas: solo compila y deja los archivos como "artifact" (no publica nada).
 on:
   push:
     branches: [ '**' ]
@@ -11,8 +13,13 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Única clave: secreto creado a mano en GitHub. Nunca se escribe en el código.
+      UPLOAD_PASS: ${{ secrets.UPLOAD_PASS }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -21,20 +28,92 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.13'
 
-      - name: Compilar
-        run: gradle assembleRelease --no-daemon
+      # Se ejecuta solo la primera vez (si faltan los archivos). No muestra ninguna contraseña.
+      - name: Preparar firmas (solo la primera vez)
+        run: |
+          set -euo pipefail
+          if [ -z "${UPLOAD_PASS}" ]; then
+            echo "Falta el secreto UPLOAD_PASS: se compila sin firmar."
+            exit 0
+          fi
+          if [ ${#UPLOAD_PASS} -lt 16 ]; then
+            echo "::error::UPLOAD_PASS debe tener al menos 16 caracteres."
+            exit 1
+          fi
+          cambios=0
 
-      - name: Renombrar APK
-        run: cp app/build/outputs/apk/release/app-release.apk recuerdosretro.apk
+          # 1) Clave de subida NUEVA para Google Play
+          if [ ! -f app/clave-subida-play.p12 ]; then
+            keytool -genkeypair -v -storetype PKCS12 \
+              -keystore app/clave-subida-play.p12 -alias subida \
+              -keyalg RSA -keysize 4096 -validity 10950 \
+              -storepass:env UPLOAD_PASS -keypass:env UPLOAD_PASS \
+              -dname "CN=Recuerdos Retro Chile, O=Recuerdos Retro, C=CL" >/dev/null
+            keytool -exportcert -rfc -alias subida \
+              -keystore app/clave-subida-play.p12 -storepass:env UPLOAD_PASS \
+              -file app/certificado-subida-play.pem
+            cambios=1
+            echo "Clave de subida de Google Play creada."
+          fi
 
-      - name: Publicar en Releases
+          # 2) Llave de la versión GitHub: misma llave de siempre, ahora protegida con UPLOAD_PASS
+          if [ ! -f app/firma-web.p12 ] && [ -f app/firma.jks ]; then
+            ANTIGUA=$(git log --all -p -- app/build.gradle | grep -m1 -o "storePassword '[^']*'" | cut -d"'" -f2)
+            echo "::add-mask::${ANTIGUA}"
+            export ANTIGUA
+            keytool -importkeystore -noprompt \
+              -srckeystore app/firma.jks -srcstorepass:env ANTIGUA -srcalias recuerdos -srckeypass:env ANTIGUA \
+              -destkeystore app/firma-web.p12 -deststoretype PKCS12 \
+              -deststorepass:env UPLOAD_PASS -destkeypass:env UPLOAD_PASS -destalias recuerdos >/dev/null
+            git rm -q app/firma.jks
+            unset ANTIGUA
+            cambios=1
+            echo "Llave de la versión GitHub protegida con el secreto."
+          fi
+
+          if [ "$cambios" = 1 ]; then
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            for f in app/clave-subida-play.p12 app/certificado-subida-play.pem app/firma-web.p12; do
+              [ -f "$f" ] && git add "$f"
+            done
+            git commit -q -m "Firmas protegidas con el secreto UPLOAD_PASS [skip ci]"
+            git push -q origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Compilar versión GitHub (APK) y versión Google Play (AAB)
+        run: gradle assembleWebRelease bundlePlayRelease --no-daemon
+
+      - name: Ordenar archivos
+        run: |
+          set -euo pipefail
+          mkdir -p salida
+          cp app/build/outputs/apk/web/release/*.apk salida/recuerdosretro.apk
+          cp app/build/outputs/bundle/playRelease/*.aab salida/recuerdosretro-play.aab
+          [ -f app/certificado-subida-play.pem ] && cp app/certificado-subida-play.pem salida/ || true
+          ls -la salida
+          # La versión publicada siempre debe ir firmada
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            ls app/build/outputs/apk/web/release/ | grep -q unsigned && { echo "::error::APK sin firmar"; exit 1; } || true
+            jarsigner -verify salida/recuerdosretro-play.aab >/dev/null || { echo "::error::AAB sin firmar"; exit 1; }
+          fi
+
+      - name: Guardar archivos de prueba (ramas)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-prueba-1.${{ github.run_number }}
+          path: salida/
+
+      - name: Publicar en Releases (solo main)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
-          name: Versión 1.${{ github.run_number }}${{ github.ref != 'refs/heads/main' && ' (prueba)' || '' }}
-          files: recuerdosretro.apk
-          # Solo main llega a todos; otras ramas quedan como prueba (el actualizador no las ofrece)
-          prerelease: ${{ github.ref != 'refs/heads/main' }}
-          make_latest: ${{ github.ref == 'refs/heads/main' }}
+          name: Versión 1.${{ github.run_number }}
+          files: |
+            salida/recuerdosretro.apk
+            salida/recuerdosretro-play.aab
+          make_latest: true

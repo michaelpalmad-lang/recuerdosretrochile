@@ -39,7 +39,13 @@ import org.json.JSONObject;
 import java.io.InputStream;
 import java.util.ArrayList;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 public class MainActivity extends AppCompatActivity implements CastHelper.Listener, UpdateHelper.Ui {
 
@@ -47,6 +53,13 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
 
     // Dominio base del reproductor: las rutas relativas del script se resuelven contra él
     private static final String BASE_URL = "https://panel.tvstream.cl:2020/";
+    /** Política de privacidad (Google exige un enlace dentro de la app). */
+    static final String PRIVACIDAD_URL = "https://recuerdosretro.com/privacidad-tv/";
+
+    /** Página de la política, abierta dentro de la app (en el TV no suele haber navegador). */
+    private WebView privacidad;
+    /** Márgenes de barras del sistema y muesca, en px CSS, para la interfaz. */
+    private String insetsJs = "RR.setInsets(0,0,0,0)";
 
     private FrameLayout root;
     private WebView web;
@@ -118,8 +131,30 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         esTV = detectarTV();
 
+        // Android 15+: la app se dibuja bajo las barras; la interfaz recibe los márgenes
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets i = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            float d = getResources().getDisplayMetrics().density;
+            insetsJs = "RR.setInsets(" + Math.round(i.top / d) + "," + Math.round(i.right / d) + ","
+                    + Math.round(i.bottom / d) + "," + Math.round(i.left / d) + ")";
+            js(insetsJs);
+            return WindowInsetsCompat.CONSUMED;
+        });
+        // Atrás (gesto, botón o control remoto): compatible con Android 16
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { atras(); }
+        });
         FondoWebView fw = new FondoWebView(this);
         fw.mantenerVisible = !esTV;
         web = fw;
@@ -332,6 +367,7 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
                 if (transmitiendo) js("RR.setCasting(true," + q(castTv) + ")");
                 if (updVersion > 0) js("RR.updateAvailable(" + q("1." + updVersion) + "," + q(updNotas) + ",false)");
                 if (enPip) js("RR.setPip(true)");
+                js(insetsJs);
             }
 
             @Override
@@ -421,6 +457,10 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER: dir = "ok"; break;
         }
+        if (dir != null && privacidad != null) {
+            // En la política de privacidad las flechas desplazan la página
+            return super.dispatchKeyEvent(event);
+        }
         if (dir != null) {
             // Flechas y OK: las maneja la interfaz (foco visible propio)
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -442,28 +482,66 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
                 case KeyEvent.KEYCODE_CHANNEL_DOWN:
                     js("RR.reload()"); // recargar señal
                     return true;
-                case KeyEvent.KEYCODE_BACK:
-                    if (intro != null) { ocultarIntro(); return true; }
-                    if (customView != null) { exitCustomView(); return true; }
-                    if (uiAbierta) { js("RR.key('back')"); return true; }
-                    if (!esTV) {
-                        if (entrarPip()) return true; // celular: Atrás = ventana flotante
-                        break;
-                    }
-                    // TV: pide confirmación para salir
-                    long ahora = System.currentTimeMillis();
-                    if (ahora - ultimoAtras > 2500) {
-                        ultimoAtras = ahora;
-                        js("RR.toast('Presiona Atrás otra vez para salir')");
-                        return true;
-                    }
-                    break;
             }
-        } else if (event.getAction() == KeyEvent.ACTION_UP && code == KeyEvent.KEYCODE_BACK
-                && (uiAbierta || intro != null)) {
-            return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    /** Atrás: cierra lo abierto; en el celular pasa a la ventana flotante; en el TV pide confirmar. */
+    private void atras() {
+        if (privacidad != null) { cerrarPrivacidad(); return; }
+        if (intro != null) { ocultarIntro(); return; }
+        if (customView != null) { exitCustomView(); return; }
+        if (uiAbierta) { js("RR.key('back')"); return; }
+        if (!esTV) {
+            if (entrarPip()) return;
+            finish();
+            return;
+        }
+        long ahora = System.currentTimeMillis();
+        if (ahora - ultimoAtras > 2500) {
+            ultimoAtras = ahora;
+            js("RR.toast('Presiona Atrás otra vez para salir')");
+            return;
+        }
+        finish();
+    }
+
+    /** Muestra la política de privacidad dentro de la app. Atrás la cierra. */
+    @SuppressLint("SetJavaScriptEnabled")
+    void abrirPrivacidad() {
+        if (privacidad != null) return;
+        privacidad = new WebView(this);
+        privacidad.setBackgroundColor(Color.WHITE);
+        privacidad.getSettings().setJavaScriptEnabled(true);
+        privacidad.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                String u = req.getUrl().toString();
+                if (u.startsWith("mailto:")) {
+                    try { startActivity(new Intent(Intent.ACTION_SENDTO, req.getUrl())); } catch (Exception ignored) { }
+                    return true;
+                }
+                return false;
+            }
+        });
+        int top = 0;
+        try { top = Integer.parseInt(insetsJs.replaceAll("^RR\\.setInsets\\((\\d+),.*$", "$1")); } catch (Exception ignored) { }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+        lp.topMargin = Math.round(top * getResources().getDisplayMetrics().density);
+        root.addView(privacidad, lp);
+        privacidad.setFocusable(true);
+        privacidad.requestFocus();
+        privacidad.loadUrl(PRIVACIDAD_URL);
+        js("RR.toast('Atrás para volver al canal')");
+    }
+
+    private void cerrarPrivacidad() {
+        if (privacidad == null) return;
+        root.removeView(privacidad);
+        privacidad.destroy();
+        privacidad = null;
+        web.requestFocus();
     }
 
     // ---------- Puente con la interfaz (player.html) ----------
@@ -485,11 +563,15 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
         @JavascriptInterface public void cancelUpdate() { run(() -> a.actualizador.cancelar()); }
         @JavascriptInterface public void openInstallSettings() { run(() -> a.actualizador.abrirPermiso()); }
         @JavascriptInterface public void uiState(boolean abierta) { run(() -> a.uiAbierta = abierta); }
+        @JavascriptInterface public void privacy() { run(a::abrirPrivacidad); }
+        @JavascriptInterface public void openStore() { run(() -> a.actualizador.abrirTienda()); }
+        @JavascriptInterface public void dismissStoreNotice() { run(() -> a.actualizador.descartarAvisoTienda()); }
         @JavascriptInterface public String info() {
             try {
                 JSONObject o = new JSONObject();
                 o.put("tv", a.esTV);
                 o.put("pip", a.pipDisponible());
+                o.put("store", BuildConfig.FLAVOR);
                 o.put("version", a.actualizador != null ? a.actualizador.versionInstalada() : "");
                 return o.toString();
             } catch (Exception e) {
@@ -511,6 +593,9 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
     @Override public void instalando() { js("RR.updateInstalling()"); }
     @Override public void sinNovedad() { js("RR.noUpdate()"); }
     @Override public void errorRevision() { js("RR.updateCheckFailed()"); }
+    @Override public void avisoTienda(String titulo, String texto) {
+        js("RR.storeNotice(" + q(titulo) + "," + q(texto) + ")");
+    }
 
     /** Entrega un archivo de assets/ui/ a la interfaz. */
     private WebResourceResponse recursoLocal(String nombre) {
@@ -598,13 +683,9 @@ public class MainActivity extends AppCompatActivity implements CastHelper.Listen
     }
 
     private void hideSystemUi() {
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            | View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        c.hide(WindowInsetsCompat.Type.systemBars());
+        c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }
 
     private String readAsset(String name) {

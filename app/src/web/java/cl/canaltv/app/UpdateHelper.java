@@ -22,6 +22,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
+ * SOLO VERSIÓN GITHUB/DOWNLOADER (sabor "web").
  * Actualizaciones dentro de la app: revisa si hay una versión nueva en GitHub,
  * avisa a la interfaz, descarga el APK con progreso y abre el instalador de
  * Android directamente (sin pasar por el navegador).
@@ -37,12 +38,18 @@ final class UpdateHelper {
         void instalando();
         void sinNovedad();
         void errorRevision();
+        void avisoTienda(String titulo, String texto);
     }
 
     private static final String API =
             "https://api.github.com/repos/michaelpalmad-lang/recuerdosretrochile/releases/latest";
     private static final String APK =
             "https://github.com/michaelpalmad-lang/recuerdosretrochile/releases/latest/download/recuerdosretro.apk";
+    /** Aviso "Ya estamos en Google Play": se activa editando aviso-play.json en GitHub. */
+    private static final String AVISO =
+            "https://raw.githubusercontent.com/michaelpalmad-lang/recuerdosretrochile/main/aviso-play.json";
+    private static final String PAQUETE_PLAY = "cl.recuerdosretro.tv";
+    private String paqueteTienda = PAQUETE_PLAY;
     /** versionCode = 100 + número de compilación de GitHub (ver app/build.gradle). */
     static final int BASE = 100;
 
@@ -80,19 +87,51 @@ final class UpdateHelper {
                 String notas = rel.optString("body", "").trim();
                 if (notas.length() > 400) notas = "";
                 final String n = notas;
+                final boolean hayNueva = nueva > instalada && instalada > 0;
                 main.post(() -> {
                     if (act.isFinishing()) return;
-                    if (nueva > instalada && instalada > 0) {
+                    if (hayNueva) {
                         ofrecidoAlAbrir = true;
                         ui.hay(nueva, n, true);
                     } else if (manual) {
                         ui.sinNovedad();
                     }
                 });
+                // Si no hay versión nueva, revisa el aviso de Google Play (solo al abrir)
+                if (!hayNueva && !manual) revisarAvisoTienda();
             } catch (Exception e) {
                 if (manual) main.post(ui::errorRevision);
             }
         }).start();
+    }
+
+    /** Lee aviso-play.json; si "activo" es true y la persona no lo descartó, se muestra. */
+    private void revisarAvisoTienda() {
+        try {
+            if (act.getSharedPreferences("aviso", 0).getBoolean("descartado", false)) return;
+            JSONObject a = new JSONObject(leer(AVISO));
+            if (!a.optBoolean("activo", false)) return;
+            paqueteTienda = a.optString("paquete", PAQUETE_PLAY);
+            final String titulo = a.optString("titulo", "Ya estamos en Google Play");
+            final String texto = a.optString("texto",
+                    "Instala la versión oficial desde la tienda. Después puedes desinstalar esta.");
+            main.post(() -> { if (!act.isFinishing()) ui.avisoTienda(titulo, texto); });
+        } catch (Exception ignored) { }
+    }
+
+    void abrirTienda() {
+        try {
+            act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + paqueteTienda)));
+        } catch (Exception e) {
+            try {
+                act.startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=" + paqueteTienda)));
+            } catch (Exception ignored) { }
+        }
+    }
+
+    void descartarAvisoTienda() {
+        act.getSharedPreferences("aviso", 0).edit().putBoolean("descartado", true).apply();
     }
 
     /** Llamar desde onResume: si fue a activar el permiso, continúa la instalación. */
