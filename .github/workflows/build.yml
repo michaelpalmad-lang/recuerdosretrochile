@@ -96,6 +96,8 @@ jobs:
           cp app/build/outputs/apk/web/release/*.apk salida/recuerdosretro.apk
           cp app/build/outputs/bundle/playRelease/*.aab salida/recuerdosretro-play.aab
           [ -f app/certificado-subida-play.pem ] && cp app/certificado-subida-play.pem salida/ || true
+          # Archivo para que Play muestre los errores con nombres legibles (desofuscación)
+          [ -f app/build/outputs/mapping/playRelease/mapping.txt ] && cp app/build/outputs/mapping/playRelease/mapping.txt salida/mapping-play.txt || true
           ls -la salida
           # La versión publicada siempre debe ir firmada
           if [ "${GITHUB_REF_NAME}" = "main" ]; then
@@ -121,6 +123,7 @@ jobs:
           files: |
             salida/recuerdosretro.apk
             salida/recuerdosretro-play.aab
+            salida/mapping-play.txt
           prerelease: true
           make_latest: false
 
@@ -133,4 +136,5 @@ jobs:
           files: |
             salida/recuerdosretro.apk
             salida/recuerdosretro-play.aab
+            salida/mapping-play.txt
           make_latest: true
